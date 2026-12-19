@@ -1493,8 +1493,8 @@ export function decodeUnisettingTopLevel(
  * **8 and 9 are deliberately unused by the vendor.** Do not renumber around the gap: the parts after it
  * really do sit at 10 and 11, and closing the hole would silently read the wrong counter.
  *
- * Each part is a `Duration { uint32 duration = 1 }` carrying HOURS USED, counting up. The vendor does
- * not send a percentage remaining and this does not invent one — a life expectancy per part is a
+ * Each part is a `Duration` carrying the time used, counting up: hours in `duration` (field 1), or
+ * minutes in `durMins` (field 22). The vendor does not send a percentage remaining and this does not invent one — a life expectancy per part is a
  * calibration, not something the device reports.
  */
 const CONSUMABLE_FIELD = {
@@ -1514,8 +1514,12 @@ const CONSUMABLE_FIELD = {
   DUSTBAG: 7,
   DIRTY_WATERTANK: 10,
   DIRTY_WATERFILTER: 11,
+  ROB_DIRTY_WATER_BASIN: 41,
+  STA_FILTER_TRAY: 43,
   /** `duration` within a `Duration`, in hours. */
   DURATION: 1,
+  /** `durMins` within a `Duration`, in minutes. */
+  DUR_MINS: 22,
 } as const;
 
 /**
@@ -1582,6 +1586,9 @@ export function encodeConsumableReset(part: ConsumablePart): string {
  * A present-but-empty `Duration` reads as `0`, not as missing: a part fitted and never run has no hours
  * on it, and proto3 omits the zero. An absent `Duration` is `undefined` — this robot does not track
  * that part, which is a real answer for a model that does not have one.
+ *
+ * A `Duration` carrying `durMins` rather than `duration` is converted to hours, so the answer may be
+ * fractional.
  * @internal
  */
 export function decodeConsumableHours(
@@ -1596,9 +1603,12 @@ export function decodeConsumableHours(
   if (runtime?.kind !== "bytes") return undefined;
   const part = codec.nested(runtime.value)?.find((f) => f.field === field);
   if (part?.kind !== "bytes") return undefined;
-  const duration = codec.nested(part.value)?.find((f) => f.field === CONSUMABLE_FIELD.DURATION);
-  if (duration === undefined) return 0;
-  return duration.kind === "int" ? Number(duration.value) : undefined;
+  const duration = codec.nested(part.value);
+  const hours = duration?.find((f) => f.field === CONSUMABLE_FIELD.DURATION);
+  if (hours !== undefined) return hours.kind === "int" ? Number(hours.value) : undefined;
+  const minutes = duration?.find((f) => f.field === CONSUMABLE_FIELD.DUR_MINS);
+  if (minutes !== undefined) return minutes.kind === "int" ? Number(minutes.value) / 60 : undefined;
+  return 0;
 }
 
 /**
@@ -2490,6 +2500,34 @@ export const VACUUM_CLEAN_MEMBERS = {
       decodeConsumableHours(raw as ParamValue | undefined, codec, CONSUMABLE_FIELD.DIRTY_WATERFILTER),
     decodedKind: "hours",
     description: "Waste-water-filter hours — ConsumableRuntime.dirty_waterfilter (DP 168, Raw protobuf).",
+  },
+  /**
+   * Hours since the robot's own dirty-water basin was last cleaned.
+   */
+  robDirtyWaterBasinHours: {
+    readsFrom: "sideBrushHours",
+    type: "number",
+    unit: "h",
+    kind: "hours",
+    provenance: "mega",
+    decode: (raw, codec) =>
+      decodeConsumableHours(raw as ParamValue | undefined, codec, CONSUMABLE_FIELD.ROB_DIRTY_WATER_BASIN),
+    decodedKind: "hours",
+    description: "Robot dirty-water-basin hours — ConsumableRuntime.rob_dirty_water_basin (DP 168, Raw protobuf).",
+  },
+  /**
+   * Hours since the station's filter tray was last cleaned.
+   */
+  staFilterTrayHours: {
+    readsFrom: "sideBrushHours",
+    type: "number",
+    unit: "h",
+    kind: "hours",
+    provenance: "mega",
+    decode: (raw, codec) =>
+      decodeConsumableHours(raw as ParamValue | undefined, codec, CONSUMABLE_FIELD.STA_FILTER_TRAY),
+    decodedKind: "hours",
+    description: "Station filter-tray hours — ConsumableRuntime.sta_filter_tray (DP 168, Raw protobuf).",
   },
   /**
    * Do-not-disturb — when on, the robot suppresses its voice announcements.

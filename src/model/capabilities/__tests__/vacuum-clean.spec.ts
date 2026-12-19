@@ -542,6 +542,13 @@ describe("decodeConsumableHours (ConsumableRuntime parts)", () => {
   it("is undefined when the runtime wrapper is missing altogether", () => {
     expect(decodeConsumableHours(frame(sub(SIDE_BRUSH, int(1, 5))), byteCodec, SIDE_BRUSH)).toBeUndefined();
   });
+
+  it("reads a Duration carrying durMins (field 22) as hours", () => {
+    const minutes = report([...sub(SIDE_BRUSH, int(22, 5400)), ...sub(MOP, int(22, 90)), ...sub(7, [])]);
+    expect(decodeConsumableHours(minutes, byteCodec, SIDE_BRUSH)).toBe(90);
+    expect(decodeConsumableHours(minutes, byteCodec, MOP)).toBe(1.5);
+    expect(decodeConsumableHours(minutes, byteCodec, 7)).toBe(0);
+  });
 });
 
 describe("decodeDoNotDisturb (Undisturbed.sw → doNotDisturb)", () => {
@@ -746,7 +753,15 @@ describe("CleanParam settings on the bound surface", () => {
 describe("one payload, many reads — DP 176 settings and DP 168 consumables", () => {
   const settings = frame([...sub(1, int(1, 1)), ...sub(3, []), ...sub(13, int(1, 1))]);
   // runtime(1) wraps the parts — the shape a live T2351 actually sends.
-  const consumables = frame(sub(1, [...sub(1, int(1, 120)), ...sub(6, []), ...sub(10, int(1, 30))]));
+  const consumables = frame(
+    sub(1, [
+      ...sub(1, int(1, 120)),
+      ...sub(6, []),
+      ...sub(10, int(1, 30)),
+      ...sub(41, int(22, 90)),
+      ...sub(43, int(22, 30)),
+    ]),
+  );
   const dps = new Set([VACUUM_DP.SETTINGS, VACUUM_DP.CONSUMABLES]);
 
   const bound = () =>
@@ -771,6 +786,8 @@ describe("one payload, many reads — DP 176 settings and DP 168 consumables", (
     expect(acts.mopHours).toBe(0);
     expect(acts.dirtyWaterTankHours).toBe(30);
     expect(acts.dustBagHours).toBeUndefined();
+    expect(acts.robDirtyWaterBasinHours).toBe(1.5);
+    expect(acts.staFilterTrayHours).toBe(0.5);
   });
 
   it("publishes exactly one property per DP, however many members read it", () => {
