@@ -1508,6 +1508,8 @@ const CONSUMABLE_FIELD = {
   DIRTY_WATERFILTER: 11,
   /** The dirty-water tank as a T2080 reports it. */
   DIRTY_WATERTANK_T2080: 41,
+  /** The filter tray, as a T2080 reports it. */
+  FILTER_TRAY: 43,
   /** `duration` within a `Duration`, in hours. */
   DURATION: 1,
   /** The time used within a `Duration`, in minutes. */
@@ -2362,6 +2364,18 @@ export const VACUUM_CLEAN_MEMBERS = {
     decode: (raw, codec) => decodeConsumableHours(raw as ParamValue | undefined, codec, CONSUMABLE_FIELD.FILTER_MESH),
     decodedKind: "hours",
     description: "Filter-mesh hours used — ConsumableRuntime.filter_mesh (DP 168, Raw protobuf).",
+  },
+  /**
+   * Hours run on the current filter tray. A T2080 reports it at field 43.
+   */
+  filterTrayHours: {
+    readsFrom: "sideBrushHours",
+    type: "number",
+    unit: "h",
+    kind: "hours",
+    decode: (raw, codec) => decodeConsumableHours(raw as ParamValue | undefined, codec, CONSUMABLE_FIELD.FILTER_TRAY),
+    decodedKind: "hours",
+    description: "Filter-tray hours used — ConsumableRuntime field 43 (DP 168, Raw protobuf).",
   },
   /**
    * Hours run on the current scraper.
