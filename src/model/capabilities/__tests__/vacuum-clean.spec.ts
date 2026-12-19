@@ -542,6 +542,20 @@ describe("decodeConsumableHours (ConsumableRuntime parts)", () => {
   it("is undefined when the runtime wrapper is missing altogether", () => {
     expect(decodeConsumableHours(frame(sub(SIDE_BRUSH, int(1, 5))), byteCodec, SIDE_BRUSH)).toBeUndefined();
   });
+
+  it("reads a Duration carrying minutes at field 22 as hours (T2080 shape)", () => {
+    const t2080 = report([...sub(1, int(22, 5400)), ...sub(6, int(22, 90)), ...sub(7, [])]);
+    expect(decodeConsumableHours(t2080, byteCodec, 1)).toBe(90);
+    expect(decodeConsumableHours(t2080, byteCodec, 6)).toBe(1.5);
+    expect(decodeConsumableHours(t2080, byteCodec, 7)).toBe(0);
+  });
+
+  it("takes the first field a part is reported at", () => {
+    const t2080 = report([...sub(11, int(22, 600)), ...sub(41, int(22, 1800))]);
+    expect(decodeConsumableHours(t2080, byteCodec, [DIRTY_WATERTANK, 41])).toBe(30);
+    expect(decodeConsumableHours(report(sub(DIRTY_WATERTANK, int(1, 7))), byteCodec, [DIRTY_WATERTANK, 41])).toBe(7);
+    expect(decodeConsumableHours(t2080, byteCodec, [DIRTY_WATERTANK, 42])).toBeUndefined();
+  });
 });
 
 describe("decodeDoNotDisturb (Undisturbed.sw → doNotDisturb)", () => {

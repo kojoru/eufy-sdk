@@ -1483,9 +1483,11 @@ export function decodeUnisettingTopLevel(
  * **8 and 9 are deliberately unused by the vendor.** Do not renumber around the gap: the parts after it
  * really do sit at 10 and 11, and closing the hole would silently read the wrong counter.
  *
- * Each part is a `Duration { uint32 duration = 1 }` carrying HOURS USED, counting up. The vendor does
- * not send a percentage remaining and this does not invent one — a life expectancy per part is a
- * calibration, not something the device reports.
+ * Each part is a `Duration` carrying the time used, counting up: HOURS in its field 1 (T2351), or
+ * MINUTES in its field 22 (T2080). The vendor does not send a percentage remaining and this does not
+ * invent one — a life expectancy per part is a calibration, not something the device reports.
+ *
+ * The T2080 reports its dirty-water tank at field 41 rather than 10.
  */
 const CONSUMABLE_FIELD = {
   /**
@@ -1504,8 +1506,12 @@ const CONSUMABLE_FIELD = {
   DUSTBAG: 7,
   DIRTY_WATERTANK: 10,
   DIRTY_WATERFILTER: 11,
+  /** The dirty-water tank as a T2080 reports it. */
+  DIRTY_WATERTANK_T2080: 41,
   /** `duration` within a `Duration`, in hours. */
   DURATION: 1,
+  /** The time used within a `Duration`, in minutes. */
+  DURATION_MINUTES: 22,
 } as const;
 
 /**
@@ -1572,22 +1578,29 @@ export function encodeConsumableReset(part: ConsumablePart): string {
  * A present-but-empty `Duration` reads as `0`, not as missing: a part fitted and never run has no hours
  * on it, and proto3 omits the zero. An absent `Duration` is `undefined` — this robot does not track
  * that part, which is a real answer for a model that does not have one.
+ *
+ * `field` names the part, or the fields it is reported at across models, tried in order. The answer is
+ * in hours either way: a `Duration` carrying minutes is converted, so it may be fractional.
  * @internal
  */
 export function decodeConsumableHours(
   raw: ParamValue | undefined,
   codec: RawDpCodec | undefined,
-  field: number,
+  field: number | readonly number[],
 ): number | undefined {
   if (typeof raw !== "string" || !codec) return undefined;
-  // The parts sit one level DOWN, inside the report's field 1 — not at the top level.
   const runtime = codec.decode(raw)?.find((f) => f.field === CONSUMABLE_FIELD.RUNTIME);
   if (runtime?.kind !== "bytes") return undefined;
-  const part = codec.nested(runtime.value)?.find((f) => f.field === field);
+  const fields = typeof field === "number" ? [field] : field;
+  const parts = codec.nested(runtime.value);
+  const part = fields.map((n) => parts?.find((f) => f.field === n)).find((p) => p !== undefined);
   if (part?.kind !== "bytes") return undefined;
-  const duration = codec.nested(part.value)?.find((f) => f.field === CONSUMABLE_FIELD.DURATION);
-  if (duration === undefined) return 0;
-  return duration.kind === "int" ? Number(duration.value) : undefined;
+  const duration = codec.nested(part.value);
+  const hours = duration?.find((f) => f.field === CONSUMABLE_FIELD.DURATION);
+  if (hours !== undefined) return hours.kind === "int" ? Number(hours.value) : undefined;
+  const minutes = duration?.find((f) => f.field === CONSUMABLE_FIELD.DURATION_MINUTES);
+  if (minutes !== undefined) return minutes.kind === "int" ? Number(minutes.value) / 60 : undefined;
+  return 0;
 }
 
 /**
@@ -2400,7 +2413,7 @@ export const VACUUM_CLEAN_MEMBERS = {
   },
   /**
    * Hours since the waste-water tank was last emptied. Field 10, not 8 — the vendor leaves 8 and 9
-   * unused and closing that gap would read the wrong counter.
+   * unused and closing that gap would read the wrong counter. A T2080 reports it at field 41.
    */
   dirtyWaterTankHours: {
     readsFrom: "sideBrushHours",
@@ -2408,7 +2421,10 @@ export const VACUUM_CLEAN_MEMBERS = {
     unit: "h",
     kind: "hours",
     decode: (raw, codec) =>
-      decodeConsumableHours(raw as ParamValue | undefined, codec, CONSUMABLE_FIELD.DIRTY_WATERTANK),
+      decodeConsumableHours(raw as ParamValue | undefined, codec, [
+        CONSUMABLE_FIELD.DIRTY_WATERTANK,
+        CONSUMABLE_FIELD.DIRTY_WATERTANK_T2080,
+      ]),
     decodedKind: "hours",
     description: "Waste-water-tank hours — ConsumableRuntime.dirty_watertank (DP 168, Raw protobuf).",
   },
